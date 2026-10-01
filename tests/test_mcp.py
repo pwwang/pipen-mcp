@@ -206,8 +206,11 @@ def test_get_process():
     fn = next(t for t in server._tool_manager.list_tools() if t.name == "get_process").fn
     result = asyncio.run(fn(ns="exm_procs", proc="P1"))
 
-    assert "--in.infile" in result
-    assert "run_process" in result  # example in output
+    text = result.content[0].text
+    assert "--in.infile" in text
+    assert "run_process" in text  # example in output
+    # the same information is also returned as structured content
+    assert result.structured_content["argument_schema"]["source"] == "pipen-args"
 
 
 @pytest.mark.forked
@@ -219,7 +222,8 @@ def test_get_process_unknown():
     fn = next(t for t in server._tool_manager.list_tools() if t.name == "get_process").fn
     result = asyncio.run(fn(ns="exm_procs", proc="Nonexistent"))
 
-    assert "Unknown process" in result
+    assert "Unknown process" in result.content[0].text
+    assert result.structured_content["argument_schema"] is None
 
 
 # ---------------------------------------------------------------------------

@@ -97,6 +97,58 @@ The server exposes four tools that support a progressive-disclosure workflow:
    → Pipeline output / logs
 ```
 
+### Machine-usable argument schema
+
+`get_process` keeps the rendering above as its text content and, in addition,
+returns the same information as structured content (`structuredContent`) whose
+JSON schema is advertised as the tool's `outputSchema`, so a client can validate
+arguments *before* calling `run_process`:
+
+```json
+{
+  "text": "Process: RowsBinder  (namespace: delim)\n...",
+  "argument_schema": {
+    "ns": "delim",
+    "proc": "RowsBinder",
+    "kind": "proc",
+    "description": "Bind rows of input files",
+    "source": "pipen-args",
+    "flatten_proc_args": true,
+    "processes": ["RowsBinder"],
+    "arguments": [
+      {
+        "flag": "--in.infiles",
+        "aliases": [],
+        "dest": "in.infiles",
+        "type": "file",
+        "type_source": "declaration",
+        "cli_type": "list[str]",
+        "required": true,
+        "has_default": false,
+        "default": null,
+        "description": "Input files",
+        "group": "in",
+        "proc": "RowsBinder",
+        "action": "ExtendAction",
+        "nargs": "+",
+        "choices": null
+      }
+    ]
+  },
+  "error": null
+}
+```
+
+Per argument the schema carries the flag, its type (taken from the process's own
+`input`/`output`/`envs` declarations when they declare one, otherwise the CLI
+type), whether it is required, its default when one exists, the docstring
+description and the group it belongs to: `in`, `envs`, `out` or `pipeline` for
+pipeline-level arguments.
+
+The schema is read off the argx parser objects `pipen-args` builds for
+`pipen run <ns> <proc>` — the same objects that render `pipen run <ns> <proc>
+-h+` — so it cannot drift from the command line that `run_process` executes.
+
 ## VS Code / Copilot Integration
 
 Add the server to your MCP configuration (`~/.vscode/mcp.json` or `~/.vscode-server/data/User/mcp.json`):

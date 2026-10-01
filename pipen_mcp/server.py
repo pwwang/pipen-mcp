@@ -6,12 +6,14 @@ from asyncio.subprocess import PIPE
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
 from .introspect import (
-    format_process_detail,
+    ProcessDetail,
     format_process_listing,
     get_eligible_items,
+    get_process_detail,
 )
 
 
@@ -23,6 +25,25 @@ def _load_nsmod(entry_points: dict, ns: str) -> Any | None:
     if type(epoint).__name__ == "EntryPoint":
         return epoint.load()
     return epoint
+
+
+def _detail_result(detail: ProcessDetail) -> CallToolResult:
+    """Wrap a ProcessDetail as the tool result the MCP client receives."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=detail.text)],
+        structured_content=detail.model_dump(mode="json"),
+    )
+
+
+def _error_result(message: str) -> CallToolResult:
+    """Tool result for an unknown namespace/process (same text as before)."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=message)],
+        structured_content=ProcessDetail(text=message, error=message).model_dump(
+            mode="json"
+        ),
+        is_error=True,
+    )
 
 
 def build_server(entry_points: dict) -> MCPServer:
@@ -71,22 +92,32 @@ def build_server(entry_points: dict) -> MCPServer:
     async def get_process(
         ns: Annotated[str, Field(description="The namespace name")],
         proc: Annotated[str, Field(description="The process or pipeline name")],
-    ) -> str:
-        """Get the detailed argument schema for a specific process or pipeline."""
+    ) -> Annotated[CallToolResult, ProcessDetail]:
+        """Get the detailed argument schema for a specific process or pipeline.
+
+        Returns the human-readable rendering as text plus a machine-usable
+        `argument_schema` (structured content) with every CLI argument, its
+        type, whether it is required, its default, its docstring description
+        and its group ('in', 'envs', 'out' or 'pipeline'), derived from the
+        same parser that builds the CLI arguments. Validate arguments against
+        it before calling run_process.
+        """
         nsmod = _load_nsmod(entry_points, ns)
         if nsmod is None:
             known = ", ".join(entry_points) or "none"
-            return f"Unknown namespace '{ns}'. Known namespaces: {known}"
+            return _error_result(
+                f"Unknown namespace '{ns}'. Known namespaces: {known}"
+            )
 
         items = get_eligible_items(nsmod)
         match = next((cls for name, cls, _kind in items if name == proc), None)
         if match is None:
             known = ", ".join(name for name, _, _ in items) or "none"
-            return (
+            return _error_result(
                 f"Unknown process '{proc}' in namespace '{ns}'. "
                 f"Known processes: {known}"
             )
-        return format_process_detail(ns, proc, match)
+        return _detail_result(get_process_detail(ns, proc, match))
 
     # ------------------------------------------------------------------
     # Tool 4 — execute a process
@@ -151,7 +182,11 @@ def build_server(entry_points: dict) -> MCPServer:
         name="get_process",
         description=(
             "Get the detailed argument schema for a specific process or pipeline, "
-            "including required and optional CLI arguments."
+            "including required and optional CLI arguments. The result carries "
+            "the rendered text plus a machine-usable structured `argument_schema` "
+            "(per argument: flag, type, required, default, description, group) "
+            "derived from the CLI parser, so arguments can be validated before "
+            "calling run_process."
         ),
     )
     mcp.add_tool(
